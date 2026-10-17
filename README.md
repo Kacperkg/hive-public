@@ -1,109 +1,195 @@
 # The Hive
 
-The Hive is a dark, iPhone-first workout planner for building consistent training behavior. It combines reusable workout templates, calendar scheduling, set-by-set execution, rest timing, and daily progress totals without changing the visual identity of the original product concept.
+The Hive is an iPhone-first workout planner for creating reusable workout
+templates, scheduling them on a calendar, recording sets, timing rest periods,
+and reviewing daily training totals. It combines an Expo/React Native client
+with a Go REST API and PostgreSQL.
 
-The project began as a university dissertation application. After the dissertation was completed, the original prototype was audited, cleaned up, and comprehensively rebuilt to improve its architecture, security, reliability, developer experience, and suitability for public release while retaining its established product identity.
-
-This repository is a ground-up, public-quality rewrite: Expo/React Native and strict TypeScript on the client, a small Go API, PostgreSQL persistence, versioned migrations, and a reproducible Docker development environment.
+The project began as a university dissertation application. This repository is
+a ground-up rebuild of that earlier prototype: Firebase/Convex-era data access
+and phone authentication were replaced with an explicit Go/PostgreSQL backend,
+revocable sessions, a typed API boundary, versioned migrations, automated
+checks, and a reproducible Docker development environment while retaining the
+original visual direction.
 
 <table>
   <tr>
     <td><img src="docs/screenshots/onboarding.png" alt="The Hive onboarding screen" width="260"></td>
-    <td><img src="docs/screenshots/auth-choice.png" alt="The Hive login or registration screen" width="260"></td>
+    <td><img src="docs/screenshots/auth-choice.png" alt="The Hive authentication choice screen" width="260"></td>
     <td><img src="docs/screenshots/login.png" alt="The Hive login screen" width="260"></td>
   </tr>
 </table>
 
 ## Features
 
-- Email/password accounts with bcrypt password hashing and revocable opaque sessions.
-- Ordered workout templates with exercise, set, repetition, and weight targets.
-- Monday-first monthly scheduling with planned, completed, and missed states.
-- Snapshot-based assignments: editing a template never rewrites scheduled history.
-- Set-by-set workout execution, skipped sets, configurable rest timing, and a circular countdown.
-- Daily exercise, repetition, and lifted-volume totals.
-- Intentional loading, empty, validation, offline, timeout, expired-session, and server-error behavior.
-- Safe-area-aware layouts tested at 375×667, 393×852, and 430×932 viewports.
+### Implemented
 
-## Technology
+- Email/password registration and login with bcrypt password hashing.
+- High-entropy opaque sessions stored as SHA-256 digests, restored securely on
+  device, and revoked immediately on logout.
+- Ordered workout-template creation, editing, deletion, and exercise reordering.
+- Exercise targets for sets, repetitions, and weight with draft validation.
+- Monday-first monthly calendar with planned, completed, and missed states.
+- One workout assignment per user/date and support for unassigning or replacing
+  a future assignment.
+- Transactional assignment snapshots, so later template edits do not rewrite
+  scheduled or historical workouts.
+- Set-by-set completion/skipping, actual weight and repetitions, workout
+  finalization, configurable rest periods, and a pause/extend/skip countdown.
+- Daily exercise, repetition, and lifted-volume aggregates from the API.
+- Loading, empty, validation, offline/network, timeout, expired-session, and
+  server-error handling.
+- Typed auth, tab, modal, and workout-execution navigation.
+- Accessibility labels/roles/states on core controls and safe-area-aware layouts.
 
-| Layer | Choice |
+### Release work still required
+
+- Validate the complete flow on supported iOS simulators and real devices.
+- Replace example iOS/Android application identifiers and template store assets.
+- Configure production HTTPS, database credentials, secrets, signing, and
+  privacy disclosures.
+- Confirm redistribution rights for the retained onboarding photo collage.
+- Expand integration and UI coverage beyond the current focused test suite.
+
+## Technology stack
+
+| Area | Technologies |
 | --- | --- |
-| Mobile | Expo SDK 57, React Native, TypeScript, React Navigation 7 |
+| Mobile | Expo SDK 57, React Native 0.86, React 19, TypeScript |
+| Navigation | React Navigation 7 (native stack and bottom tabs) |
 | Server state | TanStack Query |
-| Device session storage | Expo Secure Store |
+| Session storage | Expo Secure Store (native), in-memory fallback for web dev |
 | API | Go 1.26, `net/http`, `log/slog` |
-| Database | PostgreSQL 18, pgx driver, explicit SQL migrations |
-| Local environment | Docker Compose |
+| Database | PostgreSQL 18, pgx, explicit SQL |
 | Contract | OpenAPI 3.1 |
+| Development | npm workspaces, Docker Compose |
 | CI | GitHub Actions |
-
-Expo SDK packages are kept as one compatible set, following the [Expo SDK reference](https://docs.expo.dev/versions/latest/). Navigation follows the [React Navigation setup guidance](https://reactnavigation.org/docs/getting-started/).
 
 ## Architecture
 
 ```text
-.
-├── apps/mobile/              Expo React Native application
-│   ├── src/api/              typed client, models, structured errors
-│   ├── src/auth/             session bootstrap and secure persistence
-│   ├── src/components/       shared design primitives
-│   ├── src/features/         feature screens and local interactions
-│   ├── src/navigation/       typed auth, tab, and detail flows
-│   └── src/theme/            legacy-faithful design tokens
-├── backend/
-│   ├── cmd/api/              API process
-│   ├── cmd/migrate/          deterministic migration command
-│   ├── internal/             domain, HTTP, auth, store, configuration
-│   └── migrations/           ordered PostgreSQL schema changes
-├── bin/                      small development entry points
-├── docs/                     discovery, architecture, OpenAPI, screenshots
-├── .github/workflows/        automated verification
-└── docker-compose.yml        frontend, backend, and PostgreSQL
+Expo React Native client
+  ├─ typed React Navigation flows
+  ├─ AuthProvider + secure token storage
+  ├─ TanStack Query cache/invalidation
+  └─ typed fetch client with timeout and structured errors
+                       │ REST/JSON
+                       ▼
+Go net/http API
+  ├─ request ID, CORS, recovery, access log, auth middleware
+  ├─ domain validation and stable error envelopes
+  └─ explicit transactional PostgreSQL store
+                       │
+                       ▼
+PostgreSQL tables, constraints, indexes, and assignment snapshots
 ```
 
-The backend uses transport → domain/service rules → PostgreSQL boundaries without a large framework or ORM. Assigning a workout copies its ordered exercise/set targets into relational snapshot rows in a transaction. Sessions store only a SHA-256 token digest, so logout revocation is immediate and a database leak does not expose usable bearer tokens.
+The API deliberately uses the standard library instead of a large web framework
+and explicit SQL instead of an ORM. Queries keep ownership visible, while
+multi-row operations use transactions. API successes use a `{ "data": ... }`
+envelope and failures expose stable public error codes without leaking SQL or
+stack details.
 
-See [architecture.md](docs/architecture.md), the [legacy discovery audit](docs/discovery.md), and the [OpenAPI contract](docs/openapi.yaml).
+TanStack Query owns remote data lifecycle and targeted invalidation; local form
+and workout interaction state remains inside screens. Global client state is
+limited to authentication, avoiding a broader store where it is not needed.
 
-## Start with Docker
+### Authentication
+
+Registration and login return a random opaque token. Only its SHA-256 digest is
+stored in PostgreSQL. Middleware digests the bearer token, checks expiry and
+revocation, and attaches the current user to the request. Native clients store
+the raw token with Expo Secure Store. This design makes logout revocation
+immediate, with the trade-off of one indexed database lookup per authenticated
+request.
+
+### Assignment snapshots
+
+Assigning a workout copies the template name, order, exercises, and set targets
+into assignment rows in one transaction. Editing or deleting a template therefore
+does not corrupt already scheduled work. Deleting a source template uses a
+nullable reference so historical assignments remain available.
+
+### Database and migrations
+
+- Application-generated UUID primary keys.
+- Case-insensitive per-user workout-name uniqueness.
+- Ordered exercises and sets protected by uniqueness constraints.
+- One assignment per user/date.
+- Cascades for user-owned live data and assignment children.
+- `ON DELETE SET NULL` from assignments to source templates.
+- Indexes for sessions, workout order/ownership, assignment dates, and set order.
+- Ordered migrations with recorded SHA-256 checksums; modifying an applied
+  migration fails loudly.
+
+More detail is available in [the architecture notes](docs/architecture.md),
+[legacy discovery audit](docs/discovery.md), and
+[OpenAPI contract](docs/openapi.yaml).
+
+## Repository layout
+
+```text
+.
+├── apps/mobile/              Expo React Native application
+│   └── src/
+│       ├── api/              typed HTTP client and models
+│       ├── auth/             session bootstrap and persistence
+│       ├── components/       shared visual primitives
+│       ├── features/         domain-oriented screens and interactions
+│       ├── navigation/       typed navigation graphs
+│       └── theme/            design tokens
+├── backend/
+│   ├── cmd/api/              API process
+│   ├── cmd/migrate/          migration process
+│   ├── internal/             auth, domain, HTTP, storage, configuration
+│   └── migrations/           ordered SQL schema changes
+├── docs/                     design audit, architecture, API, screenshots
+├── bin/                      local development and verification scripts
+├── .github/workflows/        CI pipeline
+└── docker-compose.yml
+```
+
+## Getting started
+
+### Docker Compose
 
 Requirements:
 
-- Docker Desktop or Docker Engine with Compose v2
-- An iOS simulator or physical device when testing native behavior
+- Docker Engine or Docker Desktop with Compose v2
+- An iOS simulator or physical device for native behavior
 
 ```bash
 cp .env.example .env
 ./bin/start.sh
 ```
 
-This builds and starts:
+| Service | Local address |
+| --- | --- |
+| Expo/Metro | `http://localhost:8081` |
+| API | `http://localhost:8080` |
+| PostgreSQL | `localhost:5433` |
 
-- Expo/Metro on `http://localhost:8081`
-- the API on `http://localhost:8080`
-- PostgreSQL on `localhost:5433`
-
-The API waits for PostgreSQL health, applies pending migrations, and then starts. It still retries its own database connection because container order alone is not readiness.
-
-Stop or inspect the environment:
+Useful commands:
 
 ```bash
-./bin/stop.sh
-./bin/restart.sh
 ./bin/logs.sh
 ./bin/logs.sh backend
+./bin/restart.sh
+./bin/stop.sh
 ```
 
-PostgreSQL data is held in the named `postgres_data` volume mounted at `/var/lib/postgresql`, the correct persistence root for the PostgreSQL 18 image. `./bin/stop.sh` keeps it. `./bin/reset-db.sh` requires an explicit confirmation and removes it.
+`./bin/stop.sh` keeps the database volume. `./bin/reset-db.sh` asks for explicit
+confirmation before removing it.
 
-### React Native Docker limitation
+Docker runs Metro, not the iOS simulator. A physical phone must be on the same
+network and needs `EXPO_PUBLIC_API_URL` to use the development machine's LAN
+address. The Compose hostname `backend` is not reachable from the phone.
 
-Docker runs Metro, not the iOS simulator. The simulator remains a host application. The default localhost configuration works for the web build and an iOS simulator on the same Mac. A physical phone must be on the same network and needs `EXPO_PUBLIC_API_URL` (and potentially Expo host settings) changed from `localhost` to the development machine’s LAN address. The Compose-internal name `backend` is valid only between containers and must never be used by the phone.
+### Run from source
 
-## Run without Docker
+Requirements: Node.js 22.13+, npm, Go 1.26, and PostgreSQL.
 
-Start PostgreSQL and set a host-reachable `DATABASE_URL`, then:
+Start the API and apply migrations with a host-reachable connection string:
 
 ```bash
 cp .env.example .env
@@ -112,7 +198,7 @@ DATABASE_URL='postgres://the_hive:development-only-password@localhost:5432/the_h
 DATABASE_URL='postgres://the_hive:development-only-password@localhost:5432/the_hive?sslmode=disable' go run ./cmd/api
 ```
 
-In another terminal:
+In another terminal from the repository root:
 
 ```bash
 npm ci
@@ -120,39 +206,32 @@ cp apps/mobile/.env.example apps/mobile/.env
 npm run start --workspace @the-hive/mobile
 ```
 
-The credentials above are intentionally development-only placeholders.
+The shown credentials are development placeholders only.
 
 ## Environment
 
-| Variable | Purpose | Default/example |
-| --- | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string used by API and migrations | Compose service `postgres` |
-| `APP_ENV` | `development`, `testing`, or `production` logging mode | `development` |
-| `HTTP_ADDR` | API listen address | `:8080` |
-| `SESSION_TTL_HOURS` | Opaque session lifetime | `720` |
-| `ALLOWED_ORIGINS` | Comma-separated web-development CORS allowlist | local Metro origins |
-| `EXPO_PUBLIC_API_URL` | Mobile-visible API base URL, including `/v1` | `http://localhost:8080/v1` |
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection used by API and migrations |
+| `APP_ENV` | logging mode: `development`, `testing`, or `production` |
+| `HTTP_ADDR` | API listen address, normally `:8080` |
+| `SESSION_TTL_HOURS` | opaque session lifetime |
+| `ALLOWED_ORIGINS` | comma-separated web-development CORS allowlist |
+| `EXPO_PUBLIC_API_URL` | client-visible API URL including `/v1` |
 
-No environment file or credential belongs in Git. Production must use a TLS-enabled `DATABASE_URL`, strong externally managed database credentials, HTTPS for the API, and platform-specific package identifiers.
+Do not commit environment files or live credentials. Production requires TLS,
+HTTPS, managed secrets, and reviewed origin/application identifiers.
 
-## Migrations
+## Testing and continuous integration
 
-All schema changes are ordered SQL files in `backend/migrations`. Applied filenames and SHA-256 checksums are recorded in `schema_migrations`; changing an already applied migration fails rather than silently drifting.
-
-```bash
-./bin/migrate.sh
-```
-
-Create a new migration pair for every subsequent schema change. Do not edit a migration that may have been deployed.
-
-## Verification
+Run the repository verification suite:
 
 ```bash
 ./bin/lint.sh
 ./bin/test.sh
 ```
 
-Or run checks individually:
+Or:
 
 ```bash
 npm run format
@@ -161,40 +240,57 @@ npm run typecheck
 npm run test:mobile
 
 cd backend
-gofmt -w .
 go vet ./...
 go test ./...
 go build ./cmd/api ./cmd/migrate
 ```
 
-CI additionally exports the mobile web bundle and builds the minimal backend production image.
+The suite passed during the documentation audit on 16 October 2026. Current
+mobile tests cover structured API errors, network/malformed-response behavior,
+workout draft validation/totals, Monday-first date behavior, local date
+formatting, and Roman numerals. Go tests cover password hashing, registration and
+workout validation, session-token digests/UUIDs, health behavior, and protected
+route enforcement. Store-level database transactions and full screen flows are
+not yet covered by automated integration tests.
 
-## API behavior
+GitHub Actions runs formatting, linting, TypeScript, mobile tests, Expo web
+export, Go formatting/vet/race tests/build, production backend image build,
+Compose validation, and repository hygiene checks.
 
-Success responses use `{ "data": ... }`. Failures use a stable public envelope:
+## Deployment
 
-```json
-{
-  "error": {
-    "code": "validation_failed",
-    "message": "Check the highlighted fields.",
-    "fields": { "name": "is required" }
-  }
-}
-```
+The backend Dockerfile includes a statically compiled, non-root production
+image, and CI verifies that target. Docker Compose is for local development; the
+repository does not contain a complete production hosting configuration or a
+verified public application URL.
 
-Internal database errors and stack traces are logged with a request ID and never returned to clients. See [openapi.yaml](docs/openapi.yaml) for every endpoint and schema.
+## Technical decisions and trade-offs
 
-## Project status
+- **Opaque sessions over JWTs:** immediate revocation and no signing-key rotation,
+  at the cost of a database lookup on authenticated requests.
+- **Explicit SQL over an ORM:** transactions and query behavior remain visible,
+  at the cost of more mapping code.
+- **Snapshot assignments:** preserves scheduled/history semantics, at the cost of
+  duplicated template data.
+- **TanStack Query without Redux:** matches the app's server-heavy state model;
+  complex offline editing would require revisiting that choice.
+- **Hand-written typed client:** small and easy to inspect now; OpenAPI code
+  generation may become worthwhile as the contract grows.
+- **Dockerized Metro:** gives reproducible dependencies but cannot replace native
+  simulator/device testing.
 
-Core rewrite functionality is implemented and automated checks pass. Onboarding was visually checked at representative small, standard, Pro, and Pro Max viewport dimensions. Before an App Store release:
+## Legacy comparison
 
-- run the full flow on real iPhone hardware and supported iOS simulators;
-- replace example iOS/Android application identifiers;
-- configure production HTTPS and secrets management;
-- confirm the redistribution rights for the retained onboarding photo collage;
-- complete store icons, splash artwork, privacy disclosures, and release signing.
+The earlier `HiveV2` repository used Expo Router, Clerk/Firebase authentication,
+and Convex documents/functions. It implemented phone auth, workout creation,
+and calendar assignment, but its own README listed incomplete workout editing,
+deletion, execution, completion state, and error communication. The rebuild uses
+email/password auth, React Navigation, a Go API, relational PostgreSQL snapshots,
+explicit error states, CI, and focused tests. See
+[`docs/discovery.md`](docs/discovery.md) for the source audit and resolved legacy
+inconsistencies.
 
 ## Security
 
-Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Do not include live credentials or personal data in an issue.
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Do not include credentials or personal data in a public issue.
