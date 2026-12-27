@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidateRegistration(t *testing.T) {
 	t.Parallel()
@@ -23,5 +26,19 @@ func TestValidateWorkoutEdgeCases(t *testing.T) {
 		if _, ok := errors[field]; !ok {
 			t.Errorf("expected %s validation error", field)
 		}
+	}
+}
+
+func TestValidateRegistrationMatchesBcryptByteLimit(t *testing.T) {
+	t.Parallel()
+	if errs := ValidateRegistration("Kacper", "Tester", "user@example.com", strings.Repeat("a", 72)); errs["password"] != "" {
+		t.Fatalf("72 single-byte characters must be accepted, got %q", errs["password"])
+	}
+	if errs := ValidateRegistration("Kacper", "Tester", "user@example.com", strings.Repeat("a", 73)); errs["password"] != "must be 72 bytes or fewer" {
+		t.Fatalf("73 characters: password error = %q", errs["password"])
+	}
+	// 40 two-byte characters are 80 bytes even though the string is 40 runes.
+	if errs := ValidateRegistration("Kacper", "Tester", "user@example.com", strings.Repeat("é", 40)); errs["password"] != "must be 72 bytes or fewer" {
+		t.Fatalf("80-byte accented password: password error = %q", errs["password"])
 	}
 }

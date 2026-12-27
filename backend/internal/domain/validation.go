@@ -18,8 +18,10 @@ func ValidateRegistration(firstName, surname, email, password string) FieldError
 	}
 	if len(password) < 10 {
 		errors["password"] = "must be at least 10 characters"
-	} else if len(password) > 128 {
-		errors["password"] = "must be 128 characters or fewer"
+	} else if len(password) > 72 {
+		// bcrypt refuses inputs longer than 72 bytes (not runes), so a
+		// longer password would pass validation and then fail on hashing.
+		errors["password"] = "must be 72 bytes or fewer"
 	}
 	return errors
 }
